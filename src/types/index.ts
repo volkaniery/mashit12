@@ -59,11 +59,45 @@ export interface SlideTable {
   rows: string[][];
 }
 
+export interface SlideVisualCard {
+  title: string;
+  description: string;
+  badge?: string;
+  imageNumber?: number;
+  imageNumbers?: number[];
+  tone?: 'neutral' | 'info' | 'warning' | 'danger' | 'success';
+}
+
+export interface SlideStep {
+  label: string;
+  text: string;
+}
+
+export interface SlideQuickCheck {
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+  imageNumber?: number;
+}
+
 export interface Slide {
   id: string;
+  tag?: string;
   title: string;
   subtitle?: string;
-  bullets: string[];
+  lead?: string;
+  bullets?: string[];
+  steps?: SlideStep[];
+  visualCards?: SlideVisualCard[];
+  memoryHook?: {
+    title: string;
+    text: string;
+  };
+  examTrap?: {
+    title: string;
+    text: string;
+  };
   highlight?: {
     label: string;
     text: string;
@@ -87,7 +121,12 @@ export interface Slide {
     | 'knots_overview'
     | 'breeze_weather'
     | 'engine_checks';
+  sailingWheelDemo?: {
+    boats: BoatLetter[];
+    giveWayBoat?: BoatLetter | 'both' | 'none';
+  };
   imageNumbers?: number[];
+  quickCheck?: SlideQuickCheck;
   isSourcesSlide?: boolean;
 }
 

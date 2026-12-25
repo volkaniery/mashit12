@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { ExamAttemptRecord, TopicId, UserProgress } from '../types';
 import { getTopicById } from '../data/topics';
-import { SLIDES_BY_TOPIC } from '../data/slides';
+import { LEGACY_SLIDES_BY_TOPIC, SLIDES_BY_TOPIC } from '../data/slides';
 import { SUMMARIES_BY_TOPIC } from '../data/summaries';
 import { QUESTIONS_BY_TOPIC } from '../data/questions';
 import { SlideViewer } from '../components/slides/SlideViewer';
@@ -57,9 +57,25 @@ export const TopicPage: React.FC<TopicPageProps> = ({
     questions: [],
   });
   const [focusedMistakeIds, setFocusedMistakeIds] = useState<number[] | null>(null);
+  const [slideVersion, setSlideVersion] = useState<'interactive' | 'classic'>(() => {
+    try {
+      return localStorage.getItem('mashit12_slide_version') === 'classic' ? 'classic' : 'interactive';
+    } catch {
+      return 'interactive';
+    }
+  });
+
+  const handleSlideVersionChange = (version: 'interactive' | 'classic') => {
+    setSlideVersion(version);
+    try {
+      localStorage.setItem('mashit12_slide_version', version);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const topic = getTopicById(topicId);
-  const slides = SLIDES_BY_TOPIC[topicId];
+  const slides = slideVersion === 'classic' ? LEGACY_SLIDES_BY_TOPIC[topicId] : SLIDES_BY_TOPIC[topicId];
   const summary = SUMMARIES_BY_TOPIC[topicId];
   const topicQuestions = QUESTIONS_BY_TOPIC[topicId];
 
@@ -152,6 +168,8 @@ export const TopicPage: React.FC<TopicPageProps> = ({
         <SlideViewer
           topic={topic}
           slides={slides}
+          slideVersion={slideVersion}
+          onChangeSlideVersion={handleSlideVersionChange}
           viewedSlideIds={progress.completedSlidesByTopic[topicId] ?? []}
           onSlideViewed={(slideId) => onSlideViewed(topicId, slideId, slides.length)}
           onFinishPresentation={() => setTab('summary')}
