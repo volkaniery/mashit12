@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Clock,
   Flag,
+  HelpCircle,
   RotateCcw,
   ShieldAlert,
   XCircle,
@@ -23,9 +24,9 @@ interface ExamEngineProps {
   passThresholdPercent?: number; // Strict 90% per user decision
   onFinish: (
     record: ExamAttemptRecord,
-    results: Array<{ questionId: number; isCorrect: boolean }>
+    results: Array<{ questionId: number; isCorrect: boolean; isUnanswered?: boolean }>
   ) => void;
-  onStartMistakesPractice: (wrongIds: number[]) => void;
+  onStartMistakesPractice: (questionIds: number[], label?: string) => void;
   onResetToSetup: () => void;
 }
 
@@ -46,6 +47,7 @@ export const ExamEngine: React.FC<ExamEngineProps> = ({
   const [secondsLeft, setSecondsLeft] = useState(Math.round(timeLimitMinutes * 60));
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [submitted, setSubmitted] = useState(false);
+  const [reviewFilter, setReviewFilter] = useState<'all_issues' | 'wrong' | 'unanswered' | 'flagged'>('all_issues');
 
   const currentQ = questions[currentIdx];
 
@@ -53,13 +55,18 @@ export const ExamEngine: React.FC<ExamEngineProps> = ({
     if (submitted) return;
     setSubmitted(true);
 
-    const results = questions.map((q) => ({
-      questionId: q.id,
-      isCorrect: answers[q.id] === q.correctIndex,
-    }));
+    const results = questions.map((q) => {
+      const isUnanswered = answers[q.id] === undefined;
+      return {
+        questionId: q.id,
+        isCorrect: !isUnanswered && answers[q.id] === q.correctIndex,
+        isUnanswered,
+      };
+    });
     const correctCount = results.filter((r) => r.isCorrect).length;
     const scorePercent = Math.round((correctCount / questions.length) * 100);
-    const wrongQuestionIds = results.filter((r) => !r.isCorrect).map((r) => r.questionId);
+    const wrongQuestionIds = results.filter((r) => !r.isCorrect && !r.isUnanswered).map((r) => r.questionId);
+    const unansweredQuestionIds = results.filter((r) => r.isUnanswered).map((r) => r.questionId);
     const mandatoryFailedIds = questions
       .filter((q) => q.isMandatory && answers[q.id] !== q.correctIndex)
       .map((q) => q.id);
@@ -78,6 +85,7 @@ export const ExamEngine: React.FC<ExamEngineProps> = ({
       passed,
       durationSeconds: elapsedSeconds,
       wrongQuestionIds,
+      unansweredQuestionIds,
     };
 
     onFinish(record, results);
@@ -133,14 +141,37 @@ export const ExamEngine: React.FC<ExamEngineProps> = ({
 
   const summary = useMemo(() => {
     const correctCount = questions.filter((q) => answers[q.id] === q.correctIndex).length;
-    const wrongQuestions = questions.filter((q) => answers[q.id] !== q.correctIndex);
-    const mandatoryFailed = wrongQuestions.filter((q) => q.isMandatory);
+    const wrongAnsweredQuestions = questions.filter(
+      (q) => answers[q.id] !== undefined && answers[q.id] !== q.correctIndex
+    );
+    const unansweredQuestions = questions.filter((q) => answers[q.id] === undefined);
+    const allIssueQuestions = questions.filter((q) => answers[q.id] !== q.correctIndex);
+    const flaggedQuestions = questions.filter((q) => flagged.includes(q.id));
+    const mandatoryFailed = allIssueQuestions.filter((q) => q.isMandatory);
     const scorePercent = Math.round((correctCount / questions.length) * 100);
     const passed = scorePercent >= passThresholdPercent && mandatoryFailed.length === 0;
-    return { correctCount, wrongQuestions, mandatoryFailed, scorePercent, passed };
-  }, [questions, answers, passThresholdPercent]);
+    return {
+      correctCount,
+      wrongAnsweredQuestions,
+      unansweredQuestions,
+      allIssueQuestions,
+      flaggedQuestions,
+      mandatoryFailed,
+      scorePercent,
+      passed,
+    };
+  }, [questions, answers, flagged, passThresholdPercent]);
 
   if (submitted) {
+    const reviewQuestions =
+      reviewFilter === 'wrong'
+        ? summary.wrongAnsweredQuestions
+        : reviewFilter === 'unanswered'
+          ? summary.unansweredQuestions
+          : reviewFilter === 'flagged'
+            ? summary.flaggedQuestions
+            : summary.allIssueQuestions;
+
     return (
       <div className="space-y-6">
         {/* Result Banner */}
@@ -165,21 +196,72 @@ export const ExamEngine: React.FC<ExamEngineProps> = ({
                 <p className="text-sm text-[var(--text-secondary)] mt-1">
                   ציון סופי: <strong className="font-mono-num text-[var(--text-primary)]">{summary.scorePercent}%</strong> ({summary.correctCount} מתוך {questions.length} נכונות) · סף מעבר: {passThresholdPercent}% ואפס טעויות בשאלות חובה.
                 </p>
-                <p className="text-xs text-[var(--text-muted)] mt-1">
-                  זמן ביצוע: <span className="font-mono-num">{formatTime(elapsedSeconds)}</span>
-                </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-mono-num">
+                  <span className="rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-emerald-300">
+                    נכונות: {summary.correctCount}
+                  </span>
+                  <span className="rounded-md bg-red-500/15 border border-red-500/30 px-2 py-0.5 text-red-300">
+                    טעויות: {summary.wrongAnsweredQuestions.length}
+                  </span>
+                  <span className="rounded-md bg-slate-500/20 border border-slate-400/30 px-2 py-0.5 text-slate-200">
+                    לא נענו: {summary.unansweredQuestions.length}
+                  </span>
+                  {summary.flaggedQuestions.length > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-amber-300">
+                      <Flag className="w-3 h-3" />
+                      <span>סומנו לבדיקה: {summary.flaggedQuestions.length}</span>
+                    </span>
+                  )}
+                  <span className="text-[var(--text-muted)]">
+                    זמן ביצוע: {formatTime(elapsedSeconds)}
+                  </span>
+                </div>
               </div>
             </div>
 
             <div className="flex flex-wrap gap-2">
-              {summary.wrongQuestions.length > 0 && (
+              {summary.wrongAnsweredQuestions.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => onStartMistakesPractice(summary.wrongQuestions.map((q) => q.id))}
+                  onClick={() =>
+                    onStartMistakesPractice(
+                      summary.wrongAnsweredQuestions.map((q) => q.id),
+                      `${summary.wrongAnsweredQuestions.length} הטעויות מהמבחן האחרון`
+                    )
+                  }
                   className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-300 cursor-pointer"
                 >
                   <AlertTriangle className="w-4 h-4" />
-                  <span>תרגול חוזר על {summary.wrongQuestions.length} הטעויות</span>
+                  <span>תרגול {summary.wrongAnsweredQuestions.length} טעויות</span>
+                </button>
+              )}
+              {summary.unansweredQuestions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onStartMistakesPractice(
+                      summary.unansweredQuestions.map((q) => q.id),
+                      `${summary.unansweredQuestions.length} השאלות שלא נענו במבחן האחרון`
+                    )
+                  }
+                  className="inline-flex items-center gap-2 rounded-xl border border-sky-500/50 bg-sky-500/15 px-4 py-2.5 text-sm font-bold text-sky-200 hover:bg-sky-500/25 cursor-pointer"
+                >
+                  <HelpCircle className="w-4 h-4" />
+                  <span>תרגול {summary.unansweredQuestions.length} שלא נענו</span>
+                </button>
+              )}
+              {summary.wrongAnsweredQuestions.length > 0 && summary.unansweredQuestions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onStartMistakesPractice(
+                      summary.allIssueQuestions.map((q) => q.id),
+                      `${summary.allIssueQuestions.length} שאלות (טעויות + לא נענו) מהמבחן האחרון`
+                    )
+                  }
+                  className="inline-flex items-center gap-2 rounded-xl border border-amber-400/50 bg-amber-500/15 px-4 py-2.5 text-sm font-semibold text-amber-200 hover:bg-amber-500/25 cursor-pointer"
+                >
+                  <span>תרגול טעויות + לא נענו ({summary.allIssueQuestions.length})</span>
                 </button>
               )}
               <button
@@ -197,12 +279,13 @@ export const ExamEngine: React.FC<ExamEngineProps> = ({
             <div className="mt-4 rounded-xl border border-red-500/40 bg-red-500/15 p-4">
               <div className="flex items-center gap-2 text-red-500 font-bold text-sm mb-2">
                 <ShieldAlert className="w-4 h-4 text-red-500" />
-                <span>הכשלה אוטומטית: נמצאו {summary.mandatoryFailed.length} טעויות בשאלות חובה (טעות מהותית)</span>
+                <span>הכשלה אוטומטית: נמצאו {summary.mandatoryFailed.length} שאלות חובה שלא נפתרו נכון (טעות מהותית)</span>
               </div>
               <ul className="space-y-1 text-xs text-[var(--text-primary)] list-disc list-inside">
                 {summary.mandatoryFailed.map((q) => (
                   <li key={q.id}>
-                    שאלה #{q.id}: {q.mandatoryReason ?? q.text}
+                    שאלה #{q.id}
+                    {answers[q.id] === undefined ? ' (לא נענה)' : ''}: {q.mandatoryReason ?? q.text}
                   </li>
                 ))}
               </ul>
@@ -238,22 +321,82 @@ export const ExamEngine: React.FC<ExamEngineProps> = ({
           </div>
         )}
 
-        {/* Full Mistake Review */}
-        {summary.wrongQuestions.length > 0 ? (
+        {/* Full Review with Filter Tabs (Wrong / Unanswered / Flagged) */}
+        {(summary.allIssueQuestions.length > 0 || summary.flaggedQuestions.length > 0) ? (
           <div className="space-y-4">
-            <h3 className="text-base font-bold text-[var(--text-primary)]">
-              פירוט הטעויות והסבר התשובה הנכונה ({summary.wrongQuestions.length})
-            </h3>
-            {summary.wrongQuestions.map((q) => (
-              <QuestionCard
-                key={q.id}
-                question={q}
-                selectedIndex={answers[q.id] ?? null}
-                showFeedback={true}
-                onSelect={() => {}}
-                disabled={true}
-              />
-            ))}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="text-base font-bold text-[var(--text-primary)]">
+                סיכום ופירוט שאלות המבחן
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReviewFilter('all_issues')}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                    reviewFilter === 'all_issues'
+                      ? 'border-[var(--accent)] bg-[var(--accent)] text-slate-950'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  טעויות + לא נענו ({summary.allIssueQuestions.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReviewFilter('wrong')}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                    reviewFilter === 'wrong'
+                      ? 'border-red-500 bg-red-500/20 text-red-200'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  טעויות בלבד ({summary.wrongAnsweredQuestions.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReviewFilter('unanswered')}
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                    reviewFilter === 'unanswered'
+                      ? 'border-slate-400 bg-slate-500/25 text-slate-100'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  לא נענו ({summary.unansweredQuestions.length})
+                </button>
+                {summary.flaggedQuestions.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setReviewFilter('flagged')}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                      reviewFilter === 'flagged'
+                        ? 'border-amber-500 bg-amber-500/20 text-amber-200'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <Flag className="w-3 h-3" />
+                    <span>סומנו לבדיקה ({summary.flaggedQuestions.length})</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {reviewQuestions.length > 0 ? (
+              reviewQuestions.map((q) => (
+                <QuestionCard
+                  key={q.id}
+                  question={q}
+                  selectedIndex={answers[q.id] ?? null}
+                  showFeedback={true}
+                  isFlagged={flagged.includes(q.id)}
+                  isUnanswered={answers[q.id] === undefined}
+                  onSelect={() => {}}
+                  disabled={true}
+                />
+              ))
+            ) : (
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-6 text-center text-sm text-[var(--text-muted)]">
+                אין שאלות בסינון זה.
+              </div>
+            )}
           </div>
         ) : (
           <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-6 text-center text-sm text-emerald-300 font-medium">

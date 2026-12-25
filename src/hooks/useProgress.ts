@@ -8,6 +8,7 @@ const DEFAULT_PROGRESS: UserProgress = {
   completedPresentations: [],
   answeredQuestions: {},
   activeMistakeIds: [],
+  activeUnansweredIds: [],
   examHistory: [],
 };
 
@@ -21,6 +22,7 @@ function loadProgress(): UserProgress {
       completedPresentations: parsed.completedPresentations ?? [],
       answeredQuestions: parsed.answeredQuestions ?? {},
       activeMistakeIds: parsed.activeMistakeIds ?? [],
+      activeUnansweredIds: parsed.activeUnansweredIds ?? [],
       examHistory: parsed.examHistory ?? [],
       lastVisitedRoute: parsed.lastVisitedRoute,
     };
@@ -79,6 +81,10 @@ export function useProgress() {
         nextMistakes = nextMistakes.filter((id) => id !== questionId);
       }
 
+      const nextUnanswered = prev.activeUnansweredIds.includes(questionId)
+        ? prev.activeUnansweredIds.filter((id) => id !== questionId)
+        : prev.activeUnansweredIds;
+
       return {
         ...prev,
         answeredQuestions: {
@@ -86,36 +92,51 @@ export function useProgress() {
           [questionId]: updatedRecord,
         },
         activeMistakeIds: nextMistakes,
+        activeUnansweredIds: nextUnanswered,
       };
     });
   }, []);
 
-  const recordExamAttempt = useCallback((attempt: ExamAttemptRecord, questionResults: Array<{ questionId: number; isCorrect: boolean }>) => {
-    setProgress((prev) => {
-      const nextAnswered = { ...prev.answeredQuestions };
-      const mistakeSet = new Set(prev.activeMistakeIds);
+  const recordExamAttempt = useCallback(
+    (
+      attempt: ExamAttemptRecord,
+      questionResults: Array<{ questionId: number; isCorrect: boolean; isUnanswered?: boolean }>
+    ) => {
+      setProgress((prev) => {
+        const nextAnswered = { ...prev.answeredQuestions };
+        const mistakeSet = new Set(prev.activeMistakeIds);
+        const unansweredSet = new Set(prev.activeUnansweredIds);
 
-      for (const item of questionResults) {
-        const cur = nextAnswered[item.questionId];
-        nextAnswered[item.questionId] = {
-          lastCorrect: item.isCorrect,
-          attempts: (cur?.attempts ?? 0) + 1,
-          wrongCount: (cur?.wrongCount ?? 0) + (item.isCorrect ? 0 : 1),
-          lastAnsweredAt: attempt.date,
-        };
-        if (!item.isCorrect) {
-          mistakeSet.add(item.questionId);
+        for (const item of questionResults) {
+          if (item.isUnanswered) {
+            unansweredSet.add(item.questionId);
+            continue;
+          }
+
+          unansweredSet.delete(item.questionId);
+          const cur = nextAnswered[item.questionId];
+          nextAnswered[item.questionId] = {
+            lastCorrect: item.isCorrect,
+            attempts: (cur?.attempts ?? 0) + 1,
+            wrongCount: (cur?.wrongCount ?? 0) + (item.isCorrect ? 0 : 1),
+            lastAnsweredAt: attempt.date,
+          };
+          if (!item.isCorrect) {
+            mistakeSet.add(item.questionId);
+          }
         }
-      }
 
-      return {
-        ...prev,
-        answeredQuestions: nextAnswered,
-        activeMistakeIds: Array.from(mistakeSet),
-        examHistory: [attempt, ...prev.examHistory].slice(0, 50),
-      };
-    });
-  }, []);
+        return {
+          ...prev,
+          answeredQuestions: nextAnswered,
+          activeMistakeIds: Array.from(mistakeSet),
+          activeUnansweredIds: Array.from(unansweredSet),
+          examHistory: [attempt, ...prev.examHistory].slice(0, 50),
+        };
+      });
+    },
+    []
+  );
 
   const resetProgress = useCallback(() => {
     setProgress(DEFAULT_PROGRESS);

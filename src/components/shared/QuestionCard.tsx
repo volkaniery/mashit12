@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, Info, ShieldAlert, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Flag, HelpCircle, Info, ShieldAlert, XCircle } from 'lucide-react';
 import { Question } from '../../types';
 import { OfficialImageSvg } from '../diagrams/OfficialImageSvg';
 import { SailingWheelSvg } from '../diagrams/SailingWheelSvg';
@@ -14,6 +14,8 @@ interface QuestionCardProps {
   onSelect: (index: number) => void;
   disabled?: boolean;
   questionNumberLabel?: string;
+  isFlagged?: boolean;
+  isUnanswered?: boolean;
 }
 
 export const QuestionCard: React.FC<QuestionCardProps> = ({
@@ -23,8 +25,11 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   onSelect,
   disabled = false,
   questionNumberLabel,
+  isFlagged = false,
+  isUnanswered = false,
 }) => {
   const isCorrect = selectedIndex === question.correctIndex;
+  const effectiveUnanswered = isUnanswered || (showFeedback && selectedIndex === null);
   const hasImages = Boolean(question.diagram?.imageNumbers && question.diagram.imageNumbers.length > 0);
   const hasWheel = Boolean(question.diagram?.sailingWheel);
 
@@ -43,15 +48,29 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           </span>
         </div>
 
-        {question.isMandatory && (
-          <span
-            className="inline-flex items-center gap-1.5 rounded-full border border-red-500/40 bg-red-500/10 px-2.5 py-0.5 text-xs font-semibold text-red-400"
-            title={question.mandatoryReason}
-          >
-            <ShieldAlert className="w-3.5 h-3.5" />
-            <span>שאלת חובה</span>
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {isFlagged && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/50 bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300">
+              <Flag className="w-3 h-3" />
+              <span>סומנה לבדיקה</span>
+            </span>
+          )}
+          {showFeedback && effectiveUnanswered && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-slate-400/40 bg-slate-500/15 px-2.5 py-0.5 text-xs font-semibold text-slate-300">
+              <HelpCircle className="w-3 h-3" />
+              <span>לא נענה</span>
+            </span>
+          )}
+          {question.isMandatory && (
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full border border-red-500/40 bg-red-500/10 px-2.5 py-0.5 text-xs font-semibold text-red-400"
+              title={question.mandatoryReason}
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>שאלת חובה</span>
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Question text */}
@@ -139,17 +158,29 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           className={`mt-5 rounded-xl border p-4 ${
             isCorrect
               ? 'border-emerald-500/40 bg-emerald-500/10'
-              : 'border-red-500/40 bg-red-500/10'
+              : effectiveUnanswered
+                ? 'border-slate-500/40 bg-slate-500/10'
+                : 'border-red-500/40 bg-red-500/10'
           }`}
         >
           <div className="flex items-center gap-2 mb-2">
             {isCorrect ? (
               <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+            ) : effectiveUnanswered ? (
+              <HelpCircle className="w-5 h-5 text-slate-300 shrink-0" />
             ) : (
               <XCircle className="w-5 h-5 text-red-400 shrink-0" />
             )}
-            <span className={`font-bold text-sm ${isCorrect ? 'text-emerald-400' : 'text-red-400'}`}>
-              {isCorrect ? 'תשובה נכונה' : `תשובה שגויה · התשובה הנכונה היא ${HEB_LETTERS[question.correctIndex]}`}
+            <span
+              className={`font-bold text-sm ${
+                isCorrect ? 'text-emerald-400' : effectiveUnanswered ? 'text-slate-200' : 'text-red-400'
+              }`}
+            >
+              {isCorrect
+                ? 'תשובה נכונה'
+                : effectiveUnanswered
+                  ? `לא נענה · התשובה הנכונה היא ${HEB_LETTERS[question.correctIndex]}`
+                  : `תשובה שגויה · התשובה הנכונה היא ${HEB_LETTERS[question.correctIndex]}`}
             </span>
           </div>
 

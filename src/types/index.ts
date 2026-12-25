@@ -178,6 +178,7 @@ export interface ExamAttemptRecord {
   passed: boolean;
   durationSeconds: number;
   wrongQuestionIds: number[];
+  unansweredQuestionIds?: number[];
 }
 
 export interface UserProgress {
@@ -185,6 +186,7 @@ export interface UserProgress {
   completedPresentations: TopicId[];
   answeredQuestions: Record<number, QuestionAnswerRecord>;
   activeMistakeIds: number[];
+  activeUnansweredIds: number[];
   examHistory: ExamAttemptRecord[];
   lastVisitedRoute?: string;
 }

@@ -25,7 +25,9 @@ export const FullBankPracticePage: React.FC<FullBankPracticePageProps> = ({
   initialFilter = 'all',
   onAnswer,
 }) => {
-  const [filter, setFilter] = useState<'all' | 'unanswered' | 'mistakes' | 'mandatory'>(initialFilter);
+  const [filter, setFilter] = useState<'all' | 'unanswered' | 'mistakes' | 'exam_unanswered' | 'mandatory'>(
+    initialFilter
+  );
   const [topicFilter, setTopicFilter] = useState<TopicId | 'all'>('all');
 
   const filteredQuestions = useMemo(() => {
@@ -33,19 +35,21 @@ export const FullBankPracticePage: React.FC<FullBankPracticePageProps> = ({
       if (topicFilter !== 'all' && q.topicId !== topicFilter) return false;
       if (filter === 'unanswered') return !progress.answeredQuestions[q.id];
       if (filter === 'mistakes') return progress.activeMistakeIds.includes(q.id);
+      if (filter === 'exam_unanswered') return progress.activeUnansweredIds.includes(q.id);
       if (filter === 'mandatory') return q.isMandatory;
       return true;
     });
-  }, [filter, topicFilter, progress.answeredQuestions, progress.activeMistakeIds]);
+  }, [filter, topicFilter, progress.answeredQuestions, progress.activeMistakeIds, progress.activeUnansweredIds]);
 
   const counts = useMemo(
     () => ({
       all: ALL_QUESTIONS.length,
       unanswered: ALL_QUESTIONS.filter((q) => !progress.answeredQuestions[q.id]).length,
       mistakes: progress.activeMistakeIds.length,
+      examUnanswered: progress.activeUnansweredIds.length,
       mandatory: ALL_QUESTIONS.filter((q) => q.isMandatory).length,
     }),
-    [progress.answeredQuestions, progress.activeMistakeIds]
+    [progress.answeredQuestions, progress.activeMistakeIds, progress.activeUnansweredIds]
   );
 
   return (
@@ -70,6 +74,7 @@ export const FullBankPracticePage: React.FC<FullBankPracticePageProps> = ({
                 { id: 'all', label: `הכל (${counts.all})` },
                 { id: 'unanswered', label: `טרם נענו (${counts.unanswered})` },
                 { id: 'mistakes', label: `שגויות בלבד (${counts.mistakes})` },
+                { id: 'exam_unanswered', label: `לא נענו במבחנים (${counts.examUnanswered})` },
                 { id: 'mandatory', label: `שאלות חובה בלבד (${counts.mandatory})` },
               ] as const
             ).map((btn) => (
@@ -106,6 +111,7 @@ export const FullBankPracticePage: React.FC<FullBankPracticePageProps> = ({
       </header>
 
       <PracticeEngine
+        sessionKey={`fullbank-${filter}-${topicFilter}`}
         questions={filteredQuestions}
         title="תרגול כלל המאגר"
         subtitle={`מוצגות ${filteredQuestions.length} שאלות לפי הסינון הנבחר`}
@@ -121,7 +127,7 @@ interface ExamSimulatorPageProps {
   onAnswer: (questionId: number, isCorrect: boolean) => void;
   onExamFinish: (
     record: ExamAttemptRecord,
-    results: Array<{ questionId: number; isCorrect: boolean }>
+    results: Array<{ questionId: number; isCorrect: boolean; isUnanswered?: boolean }>
   ) => void;
 }
 
@@ -133,6 +139,7 @@ export const ExamSimulatorPage: React.FC<ExamSimulatorPageProps> = ({
   const [stage, setStage] = useState<'setup' | 'running' | 'mistakes'>('setup');
   const [examQuestions, setExamQuestions] = useState<Question[]>([]);
   const [mistakePracticeQs, setMistakePracticeQs] = useState<Question[]>([]);
+  const [mistakePracticeLabel, setMistakePracticeLabel] = useState<string>('');
 
   const simHistory = progress.examHistory.filter((e) => e.mode === 'simulator');
 
@@ -150,8 +157,9 @@ export const ExamSimulatorPage: React.FC<ExamSimulatorPageProps> = ({
         timeLimitMinutes={60}
         passThresholdPercent={90}
         onFinish={onExamFinish}
-        onStartMistakesPractice={(wrongIds) => {
-          setMistakePracticeQs(ALL_QUESTIONS.filter((q) => wrongIds.includes(q.id)));
+        onStartMistakesPractice={(questionIds, label) => {
+          setMistakePracticeQs(ALL_QUESTIONS.filter((q) => questionIds.includes(q.id)));
+          setMistakePracticeLabel(label ?? `${questionIds.length} הטעויות ממבחן הסימולציה האחרון`);
           setStage('mistakes');
         }}
         onResetToSetup={() => setStage('setup')}
@@ -165,7 +173,7 @@ export const ExamSimulatorPage: React.FC<ExamSimulatorPageProps> = ({
         <div className="flex items-center justify-between rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-amber-400" />
-            <span>תרגול ממוקד על {mistakePracticeQs.length} הטעויות ממבחן הסימולציה האחרון.</span>
+            <span>תרגול ממוקד על {mistakePracticeLabel}.</span>
           </div>
           <button
             type="button"
@@ -176,9 +184,10 @@ export const ExamSimulatorPage: React.FC<ExamSimulatorPageProps> = ({
           </button>
         </div>
         <PracticeEngine
+          sessionKey={`sim-mistakes-${mistakePracticeQs.map((q) => q.id).join(',')}`}
           questions={mistakePracticeQs}
-          title="תרגול חוזר על טעויות הסימולטור"
-          subtitle="עבור על כל השאלות שטעית בהן עם פידבק מיידי והסברים"
+          title="תרגול חוזר מהסימולטור"
+          subtitle="עבור על כל השאלות עם פידבק מיידי והסברים"
           onAnswer={onAnswer}
         />
       </div>

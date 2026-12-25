@@ -32,7 +32,7 @@ interface TopicPageProps {
   onAnswer: (questionId: number, isCorrect: boolean) => void;
   onExamFinish: (
     record: ExamAttemptRecord,
-    results: Array<{ questionId: number; isCorrect: boolean }>
+    results: Array<{ questionId: number; isCorrect: boolean; isUnanswered?: boolean }>
   ) => void;
 }
 
@@ -57,6 +57,8 @@ export const TopicPage: React.FC<TopicPageProps> = ({
     questions: [],
   });
   const [focusedMistakeIds, setFocusedMistakeIds] = useState<number[] | null>(null);
+  const [focusedMistakeLabel, setFocusedMistakeLabel] = useState<string | null>(null);
+  const [mistakeFilter, setMistakeFilter] = useState<'mistakes' | 'unanswered' | 'both'>('mistakes');
   const [slideVersion, setSlideVersion] = useState<'interactive' | 'classic'>(() => {
     try {
       return localStorage.getItem('mashit12_slide_version') === 'classic' ? 'classic' : 'interactive';
@@ -79,12 +81,44 @@ export const TopicPage: React.FC<TopicPageProps> = ({
   const summary = SUMMARIES_BY_TOPIC[topicId];
   const topicQuestions = QUESTIONS_BY_TOPIC[topicId];
 
+  const topicWrongCount = useMemo(
+    () => topicQuestions.filter((q) => progress.activeMistakeIds.includes(q.id)).length,
+    [topicQuestions, progress.activeMistakeIds]
+  );
+
+  const topicUnansweredCount = useMemo(
+    () => topicQuestions.filter((q) => progress.activeUnansweredIds.includes(q.id)).length,
+    [topicQuestions, progress.activeUnansweredIds]
+  );
+
+  const topicCombinedCount = useMemo(
+    () =>
+      topicQuestions.filter(
+        (q) => progress.activeMistakeIds.includes(q.id) || progress.activeUnansweredIds.includes(q.id)
+      ).length,
+    [topicQuestions, progress.activeMistakeIds, progress.activeUnansweredIds]
+  );
+
   const topicMistakeQuestions = useMemo(() => {
     if (focusedMistakeIds && focusedMistakeIds.length > 0) {
       return topicQuestions.filter((q) => focusedMistakeIds.includes(q.id));
     }
+    if (mistakeFilter === 'unanswered') {
+      return topicQuestions.filter((q) => progress.activeUnansweredIds.includes(q.id));
+    }
+    if (mistakeFilter === 'both') {
+      return topicQuestions.filter(
+        (q) => progress.activeMistakeIds.includes(q.id) || progress.activeUnansweredIds.includes(q.id)
+      );
+    }
     return topicQuestions.filter((q) => progress.activeMistakeIds.includes(q.id));
-  }, [topicQuestions, progress.activeMistakeIds, focusedMistakeIds]);
+  }, [
+    topicQuestions,
+    progress.activeMistakeIds,
+    progress.activeUnansweredIds,
+    focusedMistakeIds,
+    mistakeFilter,
+  ]);
 
   const startTopicExam = () => {
     const copy = [...topicQuestions];
@@ -105,7 +139,7 @@ export const TopicPage: React.FC<TopicPageProps> = ({
       id: 'mistakes',
       label: '5. תרגול טעויות',
       icon: RotateCcw,
-      badge: topicMistakeQuestions.length > 0 ? topicMistakeQuestions.length : undefined,
+      badge: topicCombinedCount > 0 ? topicCombinedCount : undefined,
     },
   ];
 
@@ -260,6 +294,7 @@ export const TopicPage: React.FC<TopicPageProps> = ({
       {/* Stage 3: Full Topic Practice */}
       {tab === 'practice' && (
         <PracticeEngine
+          sessionKey={`topic-${topicId}-practice`}
           questions={topicQuestions}
           title={`מבחן תרגול מלא – ${topic.shortTitle}`}
           subtitle={`כל ${topicQuestions.length} השאלות מהמאגר הרשמי של רספ"ן בנושא זה, עם פידבק מיידי והסברים`}
@@ -376,8 +411,9 @@ export const TopicPage: React.FC<TopicPageProps> = ({
               timeLimitMinutes={Math.max(5, Math.round(examConfig.questions.length * 1.2))}
               passThresholdPercent={90}
               onFinish={onExamFinish}
-              onStartMistakesPractice={(wrongIds) => {
-                setFocusedMistakeIds(wrongIds);
+              onStartMistakesPractice={(questionIds, label) => {
+                setFocusedMistakeIds(questionIds);
+                setFocusedMistakeLabel(label ?? null);
                 setExamConfig((p) => ({ ...p, started: false }));
                 setTab('mistakes');
               }}
@@ -387,43 +423,76 @@ export const TopicPage: React.FC<TopicPageProps> = ({
         </>
       )}
 
-      {/* Stage 5: Automatic Mistakes Practice */}
+      {/* Stage 5: Automatic Mistakes & Unanswered Practice */}
       {tab === 'mistakes' && (
         <div className="space-y-4">
-          {focusedMistakeIds && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+          {focusedMistakeIds ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
               <div className="flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-400" />
-                <span>מציג את {focusedMistakeIds.length} הטעויות מהמבחן המסכם האחרון לתרגול ממוקד עד לפתרון נכון.</span>
+                <span>
+                  מציג {focusedMistakeLabel ?? `את ${focusedMistakeIds.length} השאלות מהמבחן המסכם האחרון`} לתרגול ממוקד עד לפתרון נכון.
+                </span>
               </div>
               <button
                 type="button"
-                onClick={() => setFocusedMistakeIds(null)}
+                onClick={() => {
+                  setFocusedMistakeIds(null);
+                  setFocusedMistakeLabel(null);
+                }}
                 className="underline font-semibold cursor-pointer"
               >
-                הצג את כל הטעויות הפתוחות בנושא
+                הצג את כל הטעויות והשאלות שלא נענו בנושא
               </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-4 py-3">
+              <div className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: 'mistakes', label: `טעויות בלבד (${topicWrongCount})` },
+                    { id: 'unanswered', label: `לא נענו במבחנים (${topicUnansweredCount})` },
+                    { id: 'both', label: `טעויות + לא נענו (${topicCombinedCount})` },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setMistakeFilter(opt.id)}
+                    className={`rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                      mistakeFilter === opt.id
+                        ? 'border-[var(--accent)] bg-[var(--accent)] text-slate-950'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-xs text-[var(--text-muted)]">
+                פתרון נכון יסיר את השאלה מהרשימה בלי לקפוץ אחורה
+              </span>
             </div>
           )}
 
-          {topicMistakeQuestions.length === 0 ? (
-            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-8 text-center">
-              <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto mb-3" />
-              <h3 className="text-base font-bold text-[var(--text-primary)]">
-                אין כרגע טעויות פתוחות בנושא {topic.shortTitle}
-              </h3>
-              <p className="text-xs text-[var(--text-muted)] mt-1">
-                כל שאלה שבה תטעה בתרגול או במבחן המסכם תתווסף לכאן אוטומטית עד שתפתור אותה נכון.
-              </p>
-            </div>
-          ) : (
-            <PracticeEngine
-              questions={topicMistakeQuestions}
-              title={`תרגול חוזר על טעויות – ${topic.shortTitle}`}
-              subtitle="פתרון נכון של שאלה יסיר אותה אוטומטית מרשימת הטעויות הפתוחות"
-              onAnswer={onAnswer}
-            />
-          )}
+          <PracticeEngine
+            sessionKey={`topic-${topicId}-mistakes-${focusedMistakeIds ? `focused-${focusedMistakeIds.join(',')}` : mistakeFilter}`}
+            questions={topicMistakeQuestions}
+            title={
+              mistakeFilter === 'unanswered' && !focusedMistakeIds
+                ? `תרגול שאלות שלא נענו – ${topic.shortTitle}`
+                : mistakeFilter === 'both' && !focusedMistakeIds
+                  ? `תרגול טעויות ושאלות שלא נענו – ${topic.shortTitle}`
+                  : `תרגול חוזר על טעויות – ${topic.shortTitle}`
+            }
+            subtitle="פתרון נכון של שאלה יסיר אותה אוטומטית מהרשימה תוך המשך חלק לשאלה הבאה"
+            onAnswer={onAnswer}
+            emptyMessage={
+              mistakeFilter === 'unanswered'
+                ? `אין כרגע שאלות שלא נענו במבחנים בנושא ${topic.shortTitle}.`
+                : `אין כרגע טעויות פתוחות בנושא ${topic.shortTitle}.`
+            }
+          />
         </div>
       )}
     </div>

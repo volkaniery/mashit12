@@ -5,6 +5,7 @@ import { QuestionCard } from '../shared/QuestionCard';
 
 interface PracticeEngineProps {
   questions: Question[];
+  sessionKey?: string;
   title: string;
   subtitle?: string;
   onAnswer: (questionId: number, isCorrect: boolean) => void;
@@ -14,6 +15,7 @@ interface PracticeEngineProps {
 
 export const PracticeEngine: React.FC<PracticeEngineProps> = ({
   questions,
+  sessionKey,
   title,
   subtitle,
   onAnswer,
@@ -25,12 +27,15 @@ export const PracticeEngine: React.FC<PracticeEngineProps> = ({
   const [selectedMap, setSelectedMap] = useState<Record<number, number>>({});
   const [isShuffled, setIsShuffled] = useState(false);
 
+  // Only reset the practice session when sessionKey changes (or when no sessionKey is provided and questions change).
+  // This prevents answering a question correctly in mistakes/unanswered practice from shrinking `deck` and jumping back to index 0!
   useEffect(() => {
     setDeck(questions);
     setCurrentIdx(0);
     setSelectedMap({});
     setIsShuffled(false);
-  }, [questions]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionKey !== undefined ? sessionKey : questions]);
 
   const currentQuestion = deck[currentIdx];
   const selectedIndex = currentQuestion ? (selectedMap[currentQuestion.id] ?? null) : null;
@@ -56,7 +61,7 @@ export const PracticeEngine: React.FC<PracticeEngineProps> = ({
 
   const handleToggleShuffle = () => {
     if (!isShuffled) {
-      const copy = [...questions];
+      const copy = [...deck];
       for (let i = copy.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [copy[i], copy[j]] = [copy[j], copy[i]];
@@ -72,6 +77,8 @@ export const PracticeEngine: React.FC<PracticeEngineProps> = ({
   };
 
   const handleRestart = () => {
+    setDeck(questions);
+    setIsShuffled(false);
     setCurrentIdx(0);
     setSelectedMap({});
   };
